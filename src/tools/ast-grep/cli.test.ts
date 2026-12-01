@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,7 +24,7 @@ const astGrepBin = join(
 
 // Other suites mock utils/compat process-wide. Isolate real CLI executions.
 async function runSgInChild(
-  options: RunOptions,
+  options: Omit<RunOptions, 'cwd'> & { cwd?: string },
   applyError?: string,
 ): Promise<SgResult> {
   const source = `
@@ -40,7 +46,10 @@ async function runSgInChild(
       CONSTANTS_URL: pathToFileURL(join(import.meta.dir, 'constants.ts')).href,
       APPLY_URL: pathToFileURL(join(import.meta.dir, 'apply-rewrites.ts')).href,
       SG_PATH: astGrepBin,
-      SG_OPTIONS: JSON.stringify(options),
+      SG_OPTIONS: JSON.stringify({
+        ...options,
+        cwd: options.cwd ?? process.cwd(),
+      }),
       SG_APPLY_ERROR: applyError ?? '',
     },
     stdout: 'pipe',
@@ -177,6 +186,76 @@ describe('runSg rewrite', () => {
       SOURCE.replace('console.log', 'console.error'),
     );
     expect(readFileSync(excluded, 'utf8')).toBe(SOURCE);
+  });
+
+  test('resolves relative paths and the default path against the session cwd', async () => {
+    const search = (paths?: string[]) =>
+      runSgInChild({
+        pattern: 'console.log($$$ARGS)',
+        lang: 'javascript',
+        cwd: dir,
+        ...(paths ? { paths } : {}),
+      });
+
+    for (const result of [await search(['repro.js']), await search()]) {
+      expect(result.error).toBeUndefined();
+      expect(result.totalMatches).toBe(1);
+      expect(result.matches[0].file.endsWith('repro.js')).toBe(true);
+    }
+  });
+
+  test('applies rewrites for relative paths in the session cwd', async () => {
+    const result = await runSgInChild({
+      pattern: 'console.log($$$ARGS)',
+      rewrite: 'console.error($$$ARGS)',
+      lang: 'javascript',
+      cwd: dir,
+      paths: ['repro.js'],
+      updateAll: true,
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.rewritesApplied).toBe(true);
+    expect(readFileSync(file, 'utf8')).toBe(
+      SOURCE.replace('console.log', 'console.error'),
+    );
+  });
+
+  test('matches globs relative to the session cwd', async () => {
+    mkdirSync(join(dir, 'sub'), { recursive: true });
+    writeFileSync(join(dir, 'sub', 'other.js'), SOURCE);
+    const result = await runSgInChild({
+      pattern: 'console.log($$$ARGS)',
+      lang: 'javascript',
+      cwd: dir,
+      globs: ['sub/**/*.js'],
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.totalMatches).toBe(1);
+    expect(result.matches[0].file.endsWith(join('sub', 'other.js'))).toBe(true);
+  });
+
+  // A root outside cwd keeps an absolute path, so session-relative slash
+  // patterns cannot match there. The schema description states this.
+  test('anchored globs cannot match a root outside the session cwd', async () => {
+    const outside = mkdtempSync(join(tmpdir(), 'ast-grep-outside-'));
+    try {
+      writeFileSync(join(outside, 'other.js'), SOURCE);
+      const run = (globs: string[]) =>
+        runSgInChild({
+          pattern: 'console.log($$$ARGS)',
+          lang: 'javascript',
+          cwd: dir,
+          paths: [outside],
+          globs,
+        });
+
+      expect((await run(['other/*.js'])).totalMatches).toBe(0);
+      expect((await run(['**/other.js'])).totalMatches).toBe(1);
+    } finally {
+      rmSync(outside, { recursive: true, force: true });
+    }
   });
 
   test.each(['Permission denied', 'Rewrite timeout after 300000ms'])(
