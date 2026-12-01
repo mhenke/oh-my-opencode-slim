@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { isAbsolute, join, resolve } from 'node:path';
 import { type CrossSpawnResult, crossSpawn } from '../../utils/compat';
 import type { TimerHandle, TimerSeamOptions } from '../../utils/timer-seam';
 import { applyRewrites } from './apply-rewrites';
@@ -120,8 +120,15 @@ function validatePaths(cwd: string, paths: string[]): string | undefined {
   if (!existsSync(cwd)) {
     return `Session directory does not exist: ${cwd}`;
   }
+  // POSIX must resolve .. through the filesystem, not lexically across symlinks.
   const missing = paths
-    .map((path) => resolve(cwd, path))
+    .map((path) =>
+      process.platform === 'win32'
+        ? resolve(cwd, path)
+        : isAbsolute(path)
+          ? path
+          : `${cwd}/${path}`,
+    )
     .filter((path) => !existsSync(path));
   return missing.length > 0
     ? `Path does not exist: ${missing.join(', ')}`

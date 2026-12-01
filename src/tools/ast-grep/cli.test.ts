@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -220,6 +221,58 @@ describe('runSg rewrite', () => {
       SOURCE.replace('console.log', 'console.error'),
     );
   });
+
+  test.skipIf(process.platform === 'win32')(
+    'rejects paths with missing intermediate directories',
+    async () => {
+      for (const path of [
+        'missing/../repro.js',
+        `${dir}/missing/../repro.js`,
+      ]) {
+        const result = await runSgInChild({
+          pattern: 'console.log($$$ARGS)',
+          lang: 'javascript',
+          cwd: dir,
+          paths: [path],
+        });
+
+        expect(result.error).toContain('Path does not exist:');
+        expect(result.error).toContain('missing/../repro.js');
+      }
+    },
+  );
+
+  test.skipIf(process.platform === 'win32').each(['relative', 'absolute'])(
+    'rewrites the filesystem target of a %s symlink path followed by ..',
+    async (kind) => {
+      const actual = join(dir, 'actual');
+      mkdirSync(join(actual, 'nested'), { recursive: true });
+      const target = join(actual, 'target.js');
+      writeFileSync(target, SOURCE);
+      symlinkSync(join(actual, 'nested'), join(dir, 'link'));
+
+      const result = await runSgInChild({
+        pattern: 'console.log($$$ARGS)',
+        rewrite: 'console.error($$$ARGS)',
+        lang: 'javascript',
+        cwd: dir,
+        paths: [
+          kind === 'relative'
+            ? 'link/../target.js'
+            : `${dir}/link/../target.js`,
+        ],
+        updateAll: true,
+      });
+
+      expect(result.error).toBeUndefined();
+      expect(result.totalMatches).toBe(1);
+      expect(result.rewritesApplied).toBe(true);
+      expect(readFileSync(target, 'utf8')).toBe(
+        SOURCE.replace('console.log', 'console.error'),
+      );
+      expect(readFileSync(file, 'utf8')).toBe(SOURCE);
+    },
+  );
 
   test('matches globs relative to the session cwd', async () => {
     mkdirSync(join(dir, 'sub'), { recursive: true });
