@@ -60,9 +60,8 @@ Note for anyone extending this sweep: a test that mocks the module under test
 or runs it in a child process reports **no coverage** to Stryker. Tests for
 `tools.ts` must import and call the definitions in-process.
 
-The current sweep (721 mutants) scores 31.88% total. Counts below are from
-that sweep; per-mutant statuses drift by a few survivors between runs, so
-treat the split as a snapshot:
+The initial recorded sweep (709 mutants) scored 31.88% total. Per-mutant
+results can vary between runs:
 
 | File | Mutants | Killed | Survived | No coverage |
 |---|---|---|---|---|
@@ -77,18 +76,15 @@ treat the split as a snapshot:
 holds most of the survivors. Raising this target to a gate needs tests for
 those, which is a separate change.
 
-Change-specific mutants do pin the #1975 behavior. `validatePaths` in
-`cli.ts` is 16 of 16 killed, the missing-path `join(', ')` separator is
-killed, the `cwd: context.directory` wiring in both tools is covered, and the
-`paths`/`globs` schema descriptions are pinned by a test (mutating either to
-`""` fails).
+In that sweep, tests killed all 16 `validatePaths` mutants, including the
+missing-path `join(', ')` separator. Tests also covered the `cwd:
+context.directory` wiring in both tools and failed if either the `paths` or
+`globs` schema description became `""`.
 
 Survivors that are equivalent, so no test should chase them:
 
 - `cli.ts` error-path `truncated: false` — the error is returned to the
   formatter, which reads `truncated` only after checking `error`.
-- `tools.ts` `sharedArgs` object literal — mutating it to `{}` only drops the
-  `paths`/`globs` keys, which the schema test above observes instead.
 - `apply-rewrites.ts` `timer !== undefined` in `finally` — a synchronous
   `spawn` throw occurs before the timer is armed, so the guard never fires on
   that path.

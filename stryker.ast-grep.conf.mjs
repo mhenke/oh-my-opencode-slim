@@ -1,6 +1,5 @@
 // @ts-check
-// Report-only target: the ast-grep tool has no mutation baseline yet, so the
-// gate records the score instead of failing on it. See docs/mutation-testing.md.
+// Report-only target. See docs/mutation-testing.md for the baseline.
 /** @type {import('@stryker-mutator/api/core').PartialStrykerOptions} */
 export default {
   appendPlugins: ['@hughescr/stryker-bun-runner'],
@@ -10,7 +9,6 @@ export default {
   // Non-file path skips Stryker's TS 7-incompatible tsconfig preprocessor.
   tsconfigFile: 'tsconfig.stryker-unused.json',
   ignorePatterns: ['/.slim', '/dist'],
-  // No break threshold: baseline is 29.34%, so a gate would fail immediately.
   thresholds: { high: 90, low: 85, break: null },
   reporters: ['clear-text', 'json'],
   // Separate file: the default name is the foreground-fallback report.

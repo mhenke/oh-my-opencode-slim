@@ -50,9 +50,8 @@ The implementation follows a layered architecture:
 ### Search Flow
 1. Agent invokes `ast_grep_search` tool with pattern, language, optional paths/globs/context
 2. Tool validates inputs and calls `runSg()` with appropriate arguments
-3. `runSg()` ensures CLI availability (downloads if needed), resolves `paths` against the session
-   `cwd` (a missing path returns `Path does not exist: …` before spawning), and constructs CLI
-   args:
+3. `runSg()` checks `paths` from the session `cwd` before acquiring or spawning the CLI.
+   A missing path returns `Path does not exist: …`. CLI args include:
    - `-p <pattern> --lang <lang> --json=compact`
    - Optional: `-r <rewrite>` (for replace), `-C <context>`, `--globs <glob>`, paths
 4. CLI executes, returns JSON output (compact format)
