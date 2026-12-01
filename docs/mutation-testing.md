@@ -1,7 +1,9 @@
 # Mutation testing
 
 The foreground fallback mutation gate checks whether tests detect changes to
-retry deduplication. It uses [Stryker](https://stryker-mutator.io/).
+retry deduplication. It uses [Stryker](https://stryker-mutator.io/). The
+`ast-grep` sweep is a report-only second target, described under
+[ast-grep sweep](#ast-grep-sweep).
 
 ## Toolchain
 
@@ -46,6 +48,50 @@ CI runs the same sweep via `bun run mutation:foreground-fallback`. It targets
 
 The JSON report lands at `reports/mutation/mutation.json` (`reports/` is
 gitignored). Keep sweep output out of commits.
+
+## ast-grep sweep
+
+`bun run mutation:ast-grep` sweeps `src/tools/ast-grep/**` (test files
+excluded) and is report-only: `thresholds.break` is `null`, the CI job is
+`continue-on-error`, and it runs only on pull requests. Its report lands at
+`reports/mutation/ast-grep.json`, separate from the gate's.
+
+Note for anyone extending this sweep: a test that mocks the module under test
+or runs it in a child process reports **no coverage** to Stryker. Tests for
+`tools.ts` must import and call the definitions in-process.
+
+The current sweep (721 mutants) scores 31.88% total. Counts below are from
+that sweep; per-mutant statuses drift by a few survivors between runs, so
+treat the split as a snapshot:
+
+| File | Mutants | Killed | Survived | No coverage |
+|---|---|---|---|---|
+| `apply-rewrites.ts` | 38 | 37 | 1 | 0 |
+| `cli.ts` | 267 | 116 | 67 | 84 |
+| `constants.ts` | 76 | 7 | 20 | 49 |
+| `downloader.ts` | 111 | 6 | 36 | 69 |
+| `tools.ts` | 59 | 13 | 35 | 11 |
+| `utils.ts` | 158 | 47 | 12 | 99 |
+
+`downloader.ts` and `constants.ts` are mostly `NoCoverage`, and `cli.ts`
+holds most of the survivors. Raising this target to a gate needs tests for
+those, which is a separate change.
+
+Change-specific mutants do pin the #1975 behavior. `validatePaths` in
+`cli.ts` is 16 of 16 killed, the missing-path `join(', ')` separator is
+killed, the `cwd: context.directory` wiring in both tools is covered, and the
+`paths`/`globs` schema descriptions are pinned by a test (mutating either to
+`""` fails).
+
+Survivors that are equivalent, so no test should chase them:
+
+- `cli.ts` error-path `truncated: false` — the error is returned to the
+  formatter, which reads `truncated` only after checking `error`.
+- `tools.ts` `sharedArgs` object literal — mutating it to `{}` only drops the
+  `paths`/`globs` keys, which the schema test above observes instead.
+- `apply-rewrites.ts` `timer !== undefined` in `finally` — a synchronous
+  `spawn` throw occurs before the timer is armed, so the guard never fires on
+  that path.
 
 ## Reading results
 
